@@ -183,7 +183,19 @@ async function handleRegister(e) {
   const name = document.getElementById("reg-name").value.trim();
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-password").value;
-  const regBtn = document.getElementById("reg-btn");
+  const confirmPassword =
+  document.getElementById("reg-confirm-password").value;
+
+if (password.length < 8) {
+  showAlert("Password must contain at least 8 characters.");
+  return;
+}
+
+if (password !== confirmPassword) {
+  showAlert("Passwords do not match.");
+  return;
+}
+const regBtn = document.getElementById("reg-btn");
 
   const payload = { role, name, email, password };
 

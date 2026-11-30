@@ -94,7 +94,10 @@
         <button class="auth-tab active" id="tab-student" onclick="switchAuthTab('student')">Student</button>
         <button class="auth-tab" id="tab-faculty" onclick="switchAuthTab('faculty')">Faculty</button>
         <button class="auth-tab" id="tab-admin" onclick="switchAuthTab('admin')">Admin</button>
-        <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">Register</button>
+        <button class="auth-tab" id="tab-register"
+        onclick="switchAuthTab('register')">
+  Sign Up
+</button>
       </div>
 
       <div class="auth-body">
@@ -117,7 +120,13 @@
           <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;" id="login-btn">
             Sign In as Student
           </button>
-
+          <p style="text-align:center; margin-top:15px; font-size:14px;">
+  Don't have an account?
+  <a href="#" onclick="switchAuthTab('register'); return false;"
+     style="color:#2563eb; font-weight:600;">
+    Create Account
+  </a>
+</p>
           <!-- Pre-fill helper chips -->
           <div class="demo-credentials" id="demo-box">
             <h4>Click to Auto-fill Credentials:</h4>
@@ -159,7 +168,14 @@
             <label for="reg-password">Create Password</label>
             <input type="password" id="reg-password" class="form-control" placeholder="••••••••" required>
           </div>
-
+<div class="form-group">
+  <label for="reg-confirm-password">Confirm Password</label>
+  <input type="password"
+         id="reg-confirm-password"
+         class="form-control"
+         placeholder="Re-enter your password"
+         required>
+</div>
           <!-- Student specific fields -->
           <div id="student-reg-fields" style="display: flex; gap: 1rem;">
             <div class="form-group" style="flex: 1;">

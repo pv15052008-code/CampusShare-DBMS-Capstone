@@ -50,3 +50,16 @@ node_modules/
 .vercel
 
 .vercel
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+venv/
+.venv/

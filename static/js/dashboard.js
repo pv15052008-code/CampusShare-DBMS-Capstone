@@ -1,378 +1,1715 @@
-/* ============================================================
-   CampusShare – Student Dashboard Controller
-   File: static/js/dashboard.js
-   ============================================================ */
+
+// ============================================================
+// CampusShare - Student Dashboard Controller
+// Complete replacement for static/js/dashboard.js
+// ============================================================
 
 let currentUser = null;
 let currentCategoryId = "";
 let searchDebounceTimer = null;
+let myBookings = [];
+let bookingFilter = "All";
+let bookingBusy = false;
+let historyBusy = false;
+let resourceVersion = 0;
+
+const $ = id => document.getElementById(id);
+
+// ============================================================
+// HELPER FUNCTIONS
+// ============================================================
 
 function getBasePath() {
-  return window.location.pathname.includes("/CampusShare") ? "/CampusShare/" : "/";
+    return window.location.pathname.includes("/CampusShare")
+        ? "/CampusShare/"
+        : "/";
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  // Check student login session
-  const userStr = localStorage.getItem("campus_user");
-  const base = getBasePath();
-  if (!userStr) {
-    window.location.href = `${base}index.html`;
-    return;
-  }
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
 
-  currentUser = JSON.parse(userStr);
-  if (currentUser.role === "admin") {
-    window.location.href = `${base}admin.html`;
-    return;
-  }
-  if (currentUser.role === "faculty") {
-    window.location.href = `${base}faculty.html`;
-    return;
-  }
+function todayDate() {
+    const d = new Date();
 
-  // Update user badge in navbar
-  document.getElementById("user-name").textContent = currentUser.Name;
-  document.getElementById("user-branch").textContent = currentUser.Branch;
+    return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0")
+    ].join("-");
+}
 
-  // Set default minimum date for booking return to today
-  const todayStr = new Date().toISOString().split("T")[0];
-  const returnInput = document.getElementById("booking-return-date");
-  if (returnInput) {
-    returnInput.min = todayStr;
-    returnInput.value = todayStr;
-  }
+function showMessage(id, message, success = false) {
 
-  // Load initial data
-  loadCategories();
-  loadResources();
-  loadMyBookings();
+    const element = $(id);
+
+    if (!element) return;
+
+    element.className = success
+        ? "alert alert-success"
+        : "alert alert-error";
+
+    element.textContent = message;
+    element.style.display = "block";
+}
+
+function hideMessage(id) {
+
+    const element = $(id);
+
+    if (element) {
+        element.style.display = "none";
+    }
+}
+
+async function requestAPI(url, options) {
+
+    if (typeof window.apiCall === "function") {
+        return await window.apiCall(url, options);
+    }
+
+    const response = await fetch(url, options);
+
+    if (!response.ok) {
+        throw new Error("Server returned HTTP " + response.status);
+    }
+
+    return await response.json();
+}
+
+// ============================================================
+// DASHBOARD INITIALIZATION
+// ============================================================
+
+document.addEventListener("DOMContentLoaded", async () => {
+
+    const base = getBasePath();
+
+    try {
+
+        currentUser = JSON.parse(
+            localStorage.getItem("campus_user") || "null"
+        );
+
+    } catch (error) {
+
+        currentUser = null;
+    }
+
+    if (!currentUser) {
+
+        window.location.href = base + "index.html";
+        return;
+    }
+
+    const role = String(currentUser.role || "").toLowerCase();
+
+    if (role === "admin") {
+
+        window.location.href = base + "admin.html";
+        return;
+    }
+
+    if (role === "faculty") {
+
+        window.location.href = base + "faculty.html";
+        return;
+    }
+
+    if (!currentUser.Student_ID) {
+
+        alert("Invalid student session. Please log in again.");
+
+        handleLogout();
+        return;
+    }
+
+    if ($("user-name")) {
+        $("user-name").textContent =
+            currentUser.Name || "Student";
+    }
+
+    if ($("user-branch")) {
+        $("user-branch").textContent =
+            currentUser.Branch || "Student";
+    }
+
+    if ($("booking-return-date")) {
+
+        $("booking-return-date").min = todayDate();
+
+        $("booking-return-date").value = todayDate();
+    }
+
+    try {
+        createDashboardWidgets();
+    } catch (error) {
+        console.error("Dashboard widget error:", error);
+    }
+
+    await Promise.allSettled([
+        loadCategories(),
+        loadMyBookings()
+    ]);
+
+    await loadResources();
+
+    // Check booking approval updates every 5 seconds.
+
+    setInterval(() => {
+
+        if (!document.hidden && !bookingBusy) {
+            loadMyBookings();
+        }
+
+    }, 5000);
+
+    // Refresh resource availability every 15 seconds.
+
+    setInterval(() => {
+
+        if (
+            !document.hidden &&
+            !bookingBusy &&
+            !document.querySelector(".modal-overlay.active") &&
+            $("section-explore")?.style.display !== "none"
+        ) {
+            loadResources();
+        }
+
+    }, 15000);
+
+    window.addEventListener("focus", () => {
+
+        if (!bookingBusy) {
+            loadMyBookings();
+        }
+    });
 });
 
+// ============================================================
+// LOGOUT
+// ============================================================
+
 function handleLogout() {
-  localStorage.removeItem("campus_user");
-  window.location.href = `${getBasePath()}index.html`;
+
+    localStorage.removeItem("campus_user");
+
+    window.location.href =
+        getBasePath() + "index.html";
 }
+
+// ============================================================
+// DASHBOARD TABS
+// ============================================================
 
 function switchDashboardTab(tab) {
-  const exploreTab = document.getElementById("tab-explore");
-  const myBookingsTab = document.getElementById("tab-my-bookings");
-  const sectionExplore = document.getElementById("section-explore");
-  const sectionMyBookings = document.getElementById("section-my-bookings");
 
-  if (tab === "explore") {
-    exploreTab.classList.add("active");
-    myBookingsTab.classList.remove("active");
-    sectionExplore.style.display = "block";
-    sectionMyBookings.style.display = "none";
-  } else {
-    exploreTab.classList.remove("active");
-    myBookingsTab.classList.add("active");
-    sectionExplore.style.display = "none";
-    sectionMyBookings.style.display = "block";
-    loadMyBookings();
-  }
+    const explore = tab === "explore";
+
+    $("tab-explore")?.classList.toggle(
+        "active", explore
+    );
+
+    $("tab-my-bookings")?.classList.toggle(
+        "active", !explore
+    );
+
+    if ($("section-explore")) {
+
+        $("section-explore").style.display =
+            explore ? "block" : "none";
+    }
+
+    if ($("section-my-bookings")) {
+
+        $("section-my-bookings").style.display =
+            explore ? "none" : "block";
+    }
+
+    if ($("recent-history-panel")) {
+
+        $("recent-history-panel").style.display = "none";
+    }
+
+    if (explore) {
+
+        loadResources();
+
+    } else {
+
+        loadMyBookings();
+    }
 }
 
-// ------------------------------------------------------------
-// Categories
-// ------------------------------------------------------------
+// ============================================================
+// LOAD CATEGORIES
+// ============================================================
+
 async function loadCategories() {
-  try {
-    const data = await window.apiCall("/api/categories");
-    if (!data.success) return;
 
-    const pillsContainer = document.getElementById("category-pills");
-    const addResCategorySelect = document.getElementById("res-category");
+    try {
 
-    data.categories.forEach(cat => {
-      // Category Filter Pill
-      const pill = document.createElement("button");
-      pill.className = "category-pill";
-      pill.textContent = cat.Category_Name;
-      pill.onclick = function() { filterCategory(cat.Category_ID, this); };
-      pillsContainer.appendChild(pill);
+        const data = await requestAPI("/api/categories");
 
-      // Select Dropdown for Add Resource Modal
-      const opt = document.createElement("option");
-      opt.value = cat.Category_ID;
-      opt.textContent = cat.Category_Name;
-      addResCategorySelect.appendChild(opt);
-    });
-  } catch (err) {
-    console.error("Failed to load categories:", err);
-  }
+        if (!data.success) {
+
+            throw new Error(
+                data.message || "Could not load categories."
+            );
+        }
+
+        const pills = $("category-pills");
+        const select = $("res-category");
+
+        if (pills) {
+
+            pills.innerHTML = "";
+
+            const all = document.createElement("button");
+
+            all.className = "category-pill active";
+
+            all.textContent = "All Categories";
+
+            all.onclick = () => filterCategory("", all);
+
+            pills.appendChild(all);
+        }
+
+        if (select) {
+
+            select.innerHTML =
+                '<option value="">Select Category</option>';
+        }
+
+        (data.categories || []).forEach(category => {
+
+            if (pills) {
+
+                const button = document.createElement("button");
+
+                button.className = "category-pill";
+
+                button.textContent = category.Category_Name;
+
+                button.onclick = () => filterCategory(
+                    category.Category_ID,
+                    button
+                );
+
+                pills.appendChild(button);
+            }
+
+            if (select) {
+
+                const option = document.createElement("option");
+
+                option.value = category.Category_ID;
+
+                option.textContent = category.Category_Name;
+
+                select.appendChild(option);
+            }
+        });
+
+    } catch (error) {
+
+        console.error("Category error:", error);
+    }
 }
 
-function filterCategory(categoryId, pillElement) {
-  currentCategoryId = categoryId;
-  document.querySelectorAll(".category-pill").forEach(p => p.classList.remove("active"));
-  pillElement.classList.add("active");
-  loadResources();
+function filterCategory(categoryId, element) {
+
+    currentCategoryId = categoryId;
+
+    document.querySelectorAll(".category-pill")
+        .forEach(button => {
+
+            button.classList.remove("active");
+        });
+
+    if (element) {
+
+        element.classList.add("active");
+    }
+
+    loadResources();
 }
 
 function handleSearch() {
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(() => {
-    loadResources();
-  }, 250);
+
+    clearTimeout(searchDebounceTimer);
+
+    searchDebounceTimer = setTimeout(
+        loadResources,
+        250
+    );
 }
 
-// ------------------------------------------------------------
-// Resources
-// ------------------------------------------------------------
+// ============================================================
+// LOAD AND DISPLAY RESOURCES
+// ============================================================
+
 async function loadResources() {
-  const grid = document.getElementById("resource-grid");
-  const loading = document.getElementById("resource-loading");
-  const empty = document.getElementById("resource-empty");
-  const search = document.getElementById("search-input").value.trim();
-  const status = document.getElementById("status-filter").value;
 
-  loading.style.display = "block";
-  grid.style.display = "none";
-  empty.style.display = "none";
+    if (!currentUser) return;
 
-  const params = new URLSearchParams();
-  if (search) params.append("search", search);
-  if (currentCategoryId) params.append("category_id", currentCategoryId);
-  if (status) params.append("status", status);
+    const version = ++resourceVersion;
 
-  try {
-    const data = await window.apiCall(`/api/resources?${params.toString()}`);
-    loading.style.display = "none";
+    const grid = $("resource-grid");
+    const loading = $("resource-loading");
+    const empty = $("resource-empty");
 
-    if (!data.success || data.resources.length === 0) {
-      empty.style.display = "block";
-      return;
+    if (!grid || !loading || !empty) {
+
+        console.error("Missing resource dashboard elements.");
+        return;
     }
 
-    grid.innerHTML = "";
-    data.resources.forEach(r => {
-      const isOwner = currentUser && currentUser.Student_ID === r.Owner_ID;
-      const isAvailable = r.Availability_Status === "Available";
+    const search = $("search-input")?.value.trim() || "";
 
-      let statusClass = "status-available";
-      if (r.Availability_Status === "Booked") statusClass = "status-booked";
-      if (r.Availability_Status === "Maintenance") statusClass = "status-maintenance";
+    const status = $("status-filter")?.value || "";
 
-      let actionBtn = "";
-      if (isOwner) {
-        actionBtn = `<span class="badge" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">(Your Shared Item)</span>`;
-      } else if (isAvailable) {
-        actionBtn = `<button class="btn btn-primary btn-sm" onclick='openBookingModal(${JSON.stringify(r)})'>Request to Borrow</button>`;
-      } else {
-        actionBtn = `<button class="btn btn-outline btn-sm" disabled style="opacity: 0.6; cursor: not-allowed;">Unavailable</button>`;
-      }
+    const params = new URLSearchParams();
 
-      const card = document.createElement("div");
-      card.className = "resource-card";
-      card.innerHTML = `
-        <div class="card-header-bar">
-          <span class="category-tag">${r.Category_Name}</span>
-          <span class="status-badge ${statusClass}">● ${r.Availability_Status}</span>
-        </div>
-        <div class="card-body">
-          <h3 class="resource-title">${escapeHtml(r.Resource_Name)}</h3>
-          <p class="resource-desc">${escapeHtml(r.Description || "No additional description provided.")}</p>
-          <div class="resource-owner">
-            Shared by: <strong>${escapeHtml(r.Owner_Name)}</strong>
-          </div>
-          <div class="card-footer-actions">
-            ${actionBtn}
-          </div>
-        </div>
-      `;
-      grid.appendChild(card);
-    });
+    if (search) {
+        params.set("search", search);
+    }
 
-    grid.style.display = "grid";
-  } catch (err) {
-    loading.textContent = "Failed to load resources. Is the server running?";
-  }
+    if (status) {
+        params.set("status", status);
+    }
+
+    if (currentCategoryId) {
+
+        params.set("category_id", currentCategoryId);
+    }
+
+    loading.style.display = "block";
+
+    loading.textContent = "Loading campus resources...";
+
+    empty.style.display = "none";
+
+    try {
+
+        const data = await requestAPI(
+            "/api/resources?" + params.toString()
+        );
+
+        if (version !== resourceVersion) return;
+
+        if (!data.success) {
+
+            throw new Error(
+                data.message || "Could not retrieve resources."
+            );
+        }
+
+        const resources = data.resources || [];
+
+        grid.innerHTML = "";
+
+        loading.style.display = "none";
+
+        if (!resources.length) {
+
+            grid.style.display = "none";
+            empty.style.display = "block";
+
+            return;
+        }
+
+        resources.forEach(resource => {
+
+            const ownerType = String(
+                resource.Owner_Type || "Student"
+            ).toLowerCase();
+
+            // Compare both owner ID and owner type.
+
+            const isOwner =
+                ownerType === "student" &&
+                Number(resource.Owner_ID) ===
+                Number(currentUser.Student_ID);
+
+            const isAvailable =
+                resource.Availability_Status === "Available";
+
+            const existingBooking = myBookings.find(booking =>
+                Number(booking.Resource_ID) ===
+                Number(resource.Resource_ID) &&
+                ["Pending", "Approved"].includes(
+                    booking.Booking_Status
+                )
+            );
+
+            const card = document.createElement("div");
+
+            card.className = "resource-card";
+
+            card.innerHTML = `
+
+                <div class="card-header-bar">
+
+                    <span class="category-tag">
+                        ${escapeHtml(resource.Category_Name)}
+                    </span>
+
+                    <span class="status-badge status-${escapeHtml(
+                        String(
+                            resource.Availability_Status || ""
+                        ).toLowerCase()
+                    )}">
+                        ● ${escapeHtml(
+                            resource.Availability_Status
+                        )}
+                    </span>
+
+                </div>
+
+                <div class="card-body">
+
+                    <h3 class="resource-title">
+
+                        ${escapeHtml(resource.Resource_Name)}
+
+                    </h3>
+
+                    <p class="resource-desc">
+
+                        ${escapeHtml(
+                            resource.Description ||
+                            "No description available."
+                        )}
+
+                    </p>
+
+                    <div class="resource-owner">
+
+                        Shared by:
+
+                        <strong>
+                            ${escapeHtml(resource.Owner_Name)}
+                        </strong>
+
+                    </div>
+
+                    <div class="card-footer-actions"
+                         style="gap:8px;flex-wrap:wrap;">
+                    </div>
+
+                </div>
+            `;
+
+            const actions = card.querySelector(
+                ".card-footer-actions"
+            );
+
+            // Resource details button.
+
+            const viewButton = document.createElement("button");
+
+            viewButton.className = "btn btn-outline btn-sm";
+
+            viewButton.textContent = "View Details";
+
+            viewButton.onclick = () => {
+
+                rememberResource(resource);
+
+                alert(
+                    resource.Resource_Name + "\n\n" +
+                    (resource.Description || "No description") +
+                    "\n\nShared by: " + resource.Owner_Name +
+                    "\nStatus: " + resource.Availability_Status
+                );
+            };
+
+            actions.appendChild(viewButton);
+
+            // Book resource button.
+
+            const bookButton = document.createElement("button");
+
+            bookButton.className = "btn btn-primary btn-sm";
+
+            if (isOwner) {
+
+                bookButton.textContent = "Your Shared Item";
+
+                bookButton.disabled = true;
+
+            } else if (existingBooking) {
+
+                bookButton.textContent =
+                    existingBooking.Booking_Status === "Pending"
+                        ? "Approval Pending"
+                        : "Already Booked";
+
+                bookButton.disabled = true;
+
+            } else if (!isAvailable) {
+
+                bookButton.textContent = "Unavailable";
+
+                bookButton.disabled = true;
+
+            } else {
+
+                bookButton.textContent = "Book Resource";
+
+                bookButton.onclick = () => {
+
+                    rememberResource(resource);
+
+                    openBookingModal(resource);
+                };
+            }
+
+            if (bookButton.disabled) {
+
+                bookButton.style.opacity = "0.6";
+
+                bookButton.style.cursor = "not-allowed";
+            }
+
+            actions.appendChild(bookButton);
+
+            grid.appendChild(card);
+        });
+
+        grid.style.display = "grid";
+
+    } catch (error) {
+
+        if (version !== resourceVersion) return;
+
+        console.error("Resource loading error:", error);
+
+        loading.style.display = "block";
+
+        loading.textContent =
+            "Unable to load resources: " + error.message;
+    }
 }
 
-// ------------------------------------------------------------
-// Request to Borrow Modal
-// ------------------------------------------------------------
-function openBookingModal(resource) {
-  document.getElementById("modal-resource-id").value = resource.Resource_ID;
-  document.getElementById("modal-resource-title").textContent = `Borrow: ${resource.Resource_Name}`;
-  document.getElementById("modal-resource-desc").textContent = resource.Description || "No description provided.";
-  document.getElementById("modal-owner-name").textContent = `${resource.Owner_Name} (${resource.Owner_Email})`;
-  
-  const alertEl = document.getElementById("modal-alert");
-  alertEl.style.display = "none";
+// ============================================================
+// BOOKING MODAL
+// ============================================================
 
-  document.getElementById("booking-modal").classList.add("active");
+function openBookingModal(resource) {
+
+    $("modal-resource-id").value = resource.Resource_ID;
+
+    $("modal-resource-title").textContent =
+        "Book: " + resource.Resource_Name;
+
+    $("modal-resource-desc").textContent =
+        resource.Description || "No description provided.";
+
+    $("modal-owner-name").textContent =
+        resource.Owner_Name +
+        (resource.Owner_Email
+            ? " (" + resource.Owner_Email + ")"
+            : "");
+
+    $("booking-return-date").min = todayDate();
+
+    $("booking-return-date").value = todayDate();
+
+    hideMessage("modal-alert");
+
+    $("booking-modal").classList.add("active");
 }
 
 function closeBookingModal() {
-  document.getElementById("booking-modal").classList.remove("active");
+
+    if (bookingBusy) return;
+
+    $("booking-modal")?.classList.remove("active");
 }
+
+// ============================================================
+// SUBMIT RESOURCE BOOKING
+// ============================================================
 
 async function submitBookingRequest() {
-  const resourceId = document.getElementById("modal-resource-id").value;
-  const returnDate = document.getElementById("booking-return-date").value;
-  const alertEl = document.getElementById("modal-alert");
-  const confirmBtn = document.getElementById("confirm-booking-btn");
 
-  if (!returnDate) {
-    alertEl.className = "alert alert-error";
-    alertEl.textContent = "Please select a return due date.";
-    alertEl.style.display = "block";
-    return;
-  }
+    if (bookingBusy || !currentUser) return;
 
-  confirmBtn.disabled = true;
-  confirmBtn.textContent = "Submitting...";
+    const resourceId = $("modal-resource-id").value;
 
-  try {
-    const data = await window.apiCall("/api/bookings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        student_id: currentUser.Student_ID,
-        resource_id: resourceId,
-        return_date: returnDate
-      })
-    });
+    const returnDate = $("booking-return-date").value;
 
-    if (data.success) {
-      alertEl.className = "alert alert-success";
-      alertEl.textContent = data.message;
-      alertEl.style.display = "block";
+    const button = $("confirm-booking-btn");
 
-      setTimeout(() => {
-        closeBookingModal();
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = "Submit Request";
-        loadResources();
-        loadMyBookings();
-        switchDashboardTab("my-bookings");
-      }, 1200);
-    } else {
-      alertEl.className = "alert alert-error";
-      alertEl.textContent = data.message || "Failed to submit request.";
-      alertEl.style.display = "block";
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = "Submit Request";
+    if (!resourceId) {
+
+        showMessage(
+            "modal-alert",
+            "Please select a resource."
+        );
+
+        return;
     }
-  } catch (err) {
-    alertEl.className = "alert alert-error";
-    alertEl.textContent = "Server communication error.";
-    alertEl.style.display = "block";
-    confirmBtn.disabled = false;
-    confirmBtn.textContent = "Submit Request";
-  }
+
+    if (!returnDate || returnDate < todayDate()) {
+
+        showMessage(
+            "modal-alert",
+            "Please select today or a future return date."
+        );
+
+        return;
+    }
+
+    bookingBusy = true;
+
+    button.disabled = true;
+
+    button.textContent = "Submitting Request...";
+
+    try {
+
+        const existing = await requestAPI(
+            "/api/bookings?student_id=" +
+            encodeURIComponent(currentUser.Student_ID) +
+            "&borrower_type=Student"
+        );
+
+        if (!existing.success) {
+
+            throw new Error(
+                existing.message ||
+                "Unable to verify your existing bookings."
+            );
+        }
+
+        const duplicate = (existing.bookings || []).some(
+            booking =>
+                Number(booking.Resource_ID) === Number(resourceId) &&
+                ["Pending", "Approved"].includes(
+                    booking.Booking_Status
+                )
+        );
+
+        if (duplicate) {
+
+            throw new Error(
+                "You already have an active request for this resource."
+            );
+        }
+
+        const data = await requestAPI("/api/bookings", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+
+                student_id: currentUser.Student_ID,
+
+                borrower_type: "Student",
+
+                resource_id: Number(resourceId),
+
+                return_date: returnDate
+            })
+        });
+
+        if (!data.success) {
+
+            throw new Error(
+                data.message || "Booking request failed."
+            );
+        }
+
+        showMessage(
+            "modal-alert",
+            "Booking successful! Waiting for admin approval.",
+            true
+        );
+
+        bookingFilter = "Pending";
+
+        await new Promise(
+            resolve => setTimeout(resolve, 1000)
+        );
+
+        $("booking-modal").classList.remove("active");
+
+        await loadMyBookings();
+
+        renderBookingHistory();
+
+        switchDashboardTab("my-bookings");
+
+    } catch (error) {
+
+        console.error("Booking request error:", error);
+
+        showMessage(
+            "modal-alert",
+            error.message
+        );
+
+    } finally {
+
+        bookingBusy = false;
+
+        button.disabled = false;
+
+        button.textContent = "Submit Request";
+    }
 }
 
-// ------------------------------------------------------------
-// Share / Add New Resource Modal
-// ------------------------------------------------------------
+// ============================================================
+// PERSONAL BORROWING HISTORY
+// ============================================================
+
+async function loadMyBookings() {
+
+    if (!currentUser || historyBusy) return;
+
+    historyBusy = true;
+
+    try {
+
+        const data = await requestAPI(
+            "/api/bookings?student_id=" +
+            encodeURIComponent(currentUser.Student_ID) +
+            "&borrower_type=Student"
+        );
+
+        if (!data.success) {
+
+            throw new Error(
+                data.message || "Unable to load booking history."
+            );
+        }
+
+        myBookings = (data.bookings || []).filter(booking => {
+
+            const correctType =
+                !booking.Borrower_Type ||
+                String(booking.Borrower_Type).toLowerCase() ===
+                    "student";
+
+            const correctId =
+                booking.Student_ID == null ||
+                Number(booking.Student_ID) ===
+                    Number(currentUser.Student_ID);
+
+            return correctType && correctId;
+        });
+
+        renderBookingHistory();
+
+        renderStudentStats();
+
+    } catch (error) {
+
+        console.error("Booking history error:", error);
+
+        const tbody = $("my-bookings-table-body");
+
+        if (tbody) {
+
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6"
+                        style="padding:20px;color:#b91c1c;">
+                        ${escapeHtml(error.message)}
+                    </td>
+                </tr>
+            `;
+        }
+
+    } finally {
+
+        historyBusy = false;
+    }
+}
+
+function renderBookingHistory() {
+
+    const tbody = $("my-bookings-table-body");
+
+    if (!tbody) return;
+
+    if ($("my-bookings-count")) {
+
+        $("my-bookings-count").textContent =
+            myBookings.length;
+    }
+
+    const filtered = myBookings.filter(booking =>
+
+        bookingFilter === "All" ||
+
+        booking.Booking_Status === bookingFilter
+    );
+
+    tbody.innerHTML = "";
+
+    if ($("booking-filter-title")) {
+
+        $("booking-filter-title").textContent =
+            bookingFilter === "All"
+                ? "All Booking Records (" + filtered.length + ")"
+                : bookingFilter + " Bookings (" + filtered.length + ")";
+    }
+
+    document.querySelectorAll(".student-filter-button")
+        .forEach(button => {
+
+            const selected =
+                button.dataset.status === bookingFilter;
+
+            button.style.background =
+                selected ? "#2563eb" : "#ffffff";
+
+            button.style.color =
+                selected ? "#ffffff" : "#334155";
+        });
+
+    if (!filtered.length) {
+
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6"
+                    style="text-align:center;padding:30px;color:#64748b;">
+
+                    No matching booking records found.
+
+                </td>
+            </tr>
+        `;
+
+        return;
+    }
+
+    filtered.forEach(booking => {
+
+        const row = document.createElement("tr");
+
+        const status = String(
+            booking.Booking_Status || "Pending"
+        );
+
+        row.innerHTML = `
+
+            <td>
+                <strong>
+                    #${escapeHtml(booking.Booking_ID)}
+                </strong>
+            </td>
+
+            <td>
+                <strong>
+                    ${escapeHtml(booking.Resource_Name)}
+                </strong>
+            </td>
+
+            <td>
+                <span class="category-tag">
+                    ${escapeHtml(booking.Category_Name)}
+                </span>
+            </td>
+
+            <td>
+                ${escapeHtml(booking.Booking_Date)}
+            </td>
+
+            <td>
+                ${escapeHtml(booking.Return_Date)}
+            </td>
+
+            <td>
+
+                <span class="status-badge status-${escapeHtml(
+                    status.toLowerCase()
+                )}">
+
+                    ● ${escapeHtml(status)}
+
+                </span>
+
+            </td>
+        `;
+
+        tbody.appendChild(row);
+    });
+}
+
+// ============================================================
+// CLICKABLE BOOKING STATS
+// ============================================================
+
+function filterBookings(status) {
+
+    bookingFilter = status;
+
+    switchDashboardTab("my-bookings");
+
+    renderBookingHistory();
+
+    renderStudentStats();
+}
+
+function renderStudentStats() {
+
+    const container = $("student-statistics");
+
+    if (!container) return;
+
+    const items = [
+
+        ["Total Bookings", "All", "📋", "#2563eb"],
+
+        ["Pending Approval", "Pending", "⏳", "#d97706"],
+
+        ["Approved", "Approved", "✅", "#16a34a"],
+
+        ["Rejected", "Rejected", "❌", "#dc2626"],
+
+        ["Returned", "Returned", "📦", "#64748b"]
+    ];
+
+    container.innerHTML = "";
+
+    items.forEach(item => {
+
+        const [label, status, emoji, color] = item;
+
+        const count = status === "All"
+            ? myBookings.length
+            : myBookings.filter(booking =>
+                booking.Booking_Status === status
+            ).length;
+
+        const button = document.createElement("button");
+
+        button.type = "button";
+
+        button.className = "stat-card";
+
+        button.style.cssText = `
+            cursor:pointer;
+            text-align:left;
+            width:100%;
+            border-left:4px solid ${color};
+        `;
+
+        if (bookingFilter === status) {
+
+            button.style.background = "#eff6ff";
+        }
+
+        button.innerHTML = `
+
+            <div class="stat-icon">
+                ${emoji}
+            </div>
+
+            <div>
+
+                <div class="stat-number"
+                     style="color:${color};">
+
+                    ${count}
+
+                </div>
+
+                <div class="stat-label">
+                    ${label}
+                </div>
+
+            </div>
+        `;
+
+        button.onclick = () => filterBookings(status);
+
+        container.appendChild(button);
+    });
+}
+
+// ============================================================
+// RECENTLY VIEWED RESOURCES
+// ============================================================
+
+function historyKey() {
+
+    return "campus_history_student_" +
+        currentUser.Student_ID;
+}
+
+function readBrowsingHistory() {
+
+    try {
+
+        const history = JSON.parse(
+            localStorage.getItem(historyKey()) || "[]"
+        );
+
+        return Array.isArray(history) ? history : [];
+
+    } catch {
+
+        return [];
+    }
+}
+
+function rememberResource(resource) {
+
+    if (!currentUser) return;
+
+    try {
+
+        let history = readBrowsingHistory();
+
+        history = history.filter(item =>
+
+            Number(item.Resource_ID) !==
+            Number(resource.Resource_ID)
+        );
+
+        history.unshift({
+
+            Resource_ID: resource.Resource_ID,
+
+            Resource_Name: resource.Resource_Name,
+
+            Category_Name: resource.Category_Name,
+
+            viewedAt: new Date().toISOString()
+        });
+
+        localStorage.setItem(
+
+            historyKey(),
+
+            JSON.stringify(history.slice(0, 30))
+        );
+
+        renderBrowsingHistory();
+
+    } catch (error) {
+
+        console.error("Browsing history error:", error);
+    }
+}
+
+function renderBrowsingHistory() {
+
+    const container = $("recent-history-list");
+
+    if (!container) return;
+
+    const history = readBrowsingHistory();
+
+    if (!history.length) {
+
+        container.innerHTML = `
+
+            <p style="padding:20px;color:#64748b;">
+
+                Your recently viewed resources will appear here.
+
+            </p>
+        `;
+
+        return;
+    }
+
+    container.innerHTML = history.map(item => `
+
+        <div style="
+            padding:15px;
+            border-bottom:1px solid #e2e8f0;
+        ">
+
+            <strong>
+                ${escapeHtml(item.Resource_Name)}
+            </strong>
+
+            <p style="font-size:13px;color:#64748b;">
+
+                ${escapeHtml(item.Category_Name)}
+
+            </p>
+
+            <small style="color:#94a3b8;">
+
+                ${escapeHtml(
+                    new Date(item.viewedAt).toLocaleString()
+                )}
+
+            </small>
+
+        </div>
+
+    `).join("");
+}
+
+function toggleBrowsingHistory() {
+
+    const panel = $("recent-history-panel");
+
+    if (!panel) return;
+
+    const visible = panel.style.display !== "none";
+
+    panel.style.display = visible ? "none" : "block";
+
+    if (!visible) {
+
+        renderBrowsingHistory();
+
+        panel.scrollIntoView({
+
+            behavior: "smooth",
+            block: "nearest"
+        });
+    }
+}
+
+function clearBrowsingHistory() {
+
+    if (!confirm("Clear your recently viewed resources?")) {
+
+        return;
+    }
+
+    localStorage.removeItem(historyKey());
+
+    renderBrowsingHistory();
+}
+
+// ============================================================
+// BUILD ADDITIONAL DASHBOARD UI
+// ============================================================
+
+function createDashboardWidgets() {
+
+    const tabs = document.querySelector(".view-tabs");
+
+    const bookings = $("section-my-bookings");
+
+    if (!tabs || !bookings) return;
+
+    if ($("student-statistics")) return;
+
+    // Statistics cards.
+
+    const stats = document.createElement("div");
+
+    stats.id = "student-statistics";
+
+    stats.className = "stats-grid";
+
+    stats.style.marginBottom = "20px";
+
+    tabs.before(stats);
+
+    // Auto refresh information.
+
+    const indicator = document.createElement("p");
+
+    indicator.style.cssText = `
+        color:#16a34a;
+        font-size:12px;
+        margin-bottom:15px;
+    `;
+
+    indicator.textContent =
+        "● Automatic booking status updates enabled";
+
+    stats.before(indicator);
+
+    // Recently viewed button.
+
+    const historyButton = document.createElement("button");
+
+    historyButton.type = "button";
+
+    historyButton.className = "btn btn-outline";
+
+    historyButton.style.marginBottom = "20px";
+
+    historyButton.textContent =
+        "🕒 Recently Viewed Resources";
+
+    historyButton.onclick = toggleBrowsingHistory;
+
+    stats.after(historyButton);
+
+    // Recently viewed panel.
+
+    const historyPanel = document.createElement("div");
+
+    historyPanel.id = "recent-history-panel";
+
+    historyPanel.style.cssText = `
+        display:none;
+        background:#ffffff;
+        border:1px solid #e2e8f0;
+        border-radius:12px;
+        padding:20px;
+        margin-bottom:20px;
+        scroll-margin-top:100px;
+    `;
+
+    historyPanel.innerHTML = `
+
+        <div style="
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            flex-wrap:wrap;
+            gap:10px;
+        ">
+
+            <h3>Recently Viewed Resources</h3>
+
+            <button class="btn btn-danger btn-sm"
+                    onclick="clearBrowsingHistory()">
+
+                Clear History
+
+            </button>
+
+        </div>
+
+        <div id="recent-history-list"></div>
+
+    `;
+
+    historyButton.after(historyPanel);
+
+    // Booking filter bar.
+
+    const filters = document.createElement("div");
+
+    filters.style.cssText = `
+        display:flex;
+        flex-wrap:wrap;
+        gap:8px;
+        margin-bottom:20px;
+    `;
+
+    ["All", "Pending", "Approved", "Rejected", "Returned"]
+        .forEach(status => {
+
+            const button = document.createElement("button");
+
+            button.type = "button";
+
+            button.className =
+                "btn btn-outline btn-sm student-filter-button";
+
+            button.dataset.status = status;
+
+            button.textContent =
+                status === "All" ? "All Bookings" : status;
+
+            button.onclick = () => filterBookings(status);
+
+            filters.appendChild(button);
+        });
+
+    const heading = document.createElement("h3");
+
+    heading.id = "booking-filter-title";
+
+    heading.style.marginBottom = "15px";
+
+    heading.textContent = "All Booking Records";
+
+    const table = bookings.querySelector(".table-container");
+
+    if (table) {
+
+        table.before(filters);
+
+        table.before(heading);
+
+    } else {
+
+        bookings.prepend(heading);
+
+        bookings.prepend(filters);
+    }
+
+    renderStudentStats();
+
+    renderBrowsingHistory();
+}
+
+// ============================================================
+// SHARE A NEW RESOURCE
+// ============================================================
+
 function openAddResourceModal() {
-  document.getElementById("add-resource-form").reset();
-  const alertEl = document.getElementById("add-res-alert");
-  alertEl.style.display = "none";
-  document.getElementById("add-resource-modal").classList.add("active");
+
+    $("add-resource-form")?.reset();
+
+    hideMessage("add-res-alert");
+
+    $("add-resource-modal")?.classList.add("active");
 }
 
 function closeAddResourceModal() {
-  document.getElementById("add-resource-modal").classList.remove("active");
+
+    $("add-resource-modal")?.classList.remove("active");
 }
 
-async function submitNewResource(e) {
-  e.preventDefault();
-  const alertEl = document.getElementById("add-res-alert");
-  const addBtn = document.getElementById("add-res-btn");
+async function submitNewResource(event) {
 
-  const name = document.getElementById("res-name").value.trim();
-  const categoryId = document.getElementById("res-category").value;
-  const description = document.getElementById("res-desc").value.trim();
+    event.preventDefault();
 
-  addBtn.disabled = true;
-  addBtn.textContent = "Adding...";
+    const name = $("res-name").value.trim();
 
-  try {
-    const data = await window.apiCall("/api/resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        resource_name: name,
-        category_id: categoryId,
-        description: description,
-        owner_id: currentUser.Student_ID
-      })
-    });
+    const categoryId = $("res-category").value;
 
-    if (data.success) {
-      alertEl.className = "alert alert-success";
-      alertEl.textContent = data.message;
-      alertEl.style.display = "block";
+    const description = $("res-desc").value.trim();
 
-      setTimeout(() => {
+    const button = $("add-res-btn");
+
+    if (!name || !categoryId || !description) {
+
+        showMessage(
+            "add-res-alert",
+            "Please complete all fields."
+        );
+
+        return;
+    }
+
+    button.disabled = true;
+
+    button.textContent = "Adding Resource...";
+
+    try {
+
+        const data = await requestAPI("/api/resources", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+
+                resource_name: name,
+
+                category_id: categoryId,
+
+                description: description,
+
+                owner_id: currentUser.Student_ID,
+
+                owner_type: "Student"
+            })
+        });
+
+        if (!data.success) {
+
+            throw new Error(
+                data.message || "Unable to add resource."
+            );
+        }
+
+        showMessage(
+
+            "add-res-alert",
+
+            "Resource successfully added to CampusShare!",
+
+            true
+        );
+
+        await new Promise(
+            resolve => setTimeout(resolve, 800)
+        );
+
         closeAddResourceModal();
-        addBtn.disabled = false;
-        addBtn.textContent = "Add to Inventory";
-        loadResources();
-      }, 1000);
-    } else {
-      alertEl.className = "alert alert-error";
-      alertEl.textContent = data.message || "Failed to add resource.";
-      alertEl.style.display = "block";
-      addBtn.disabled = false;
-      addBtn.textContent = "Add to Inventory";
+
+        await loadResources();
+
+    } catch (error) {
+
+        showMessage(
+            "add-res-alert",
+            error.message
+        );
+
+    } finally {
+
+        button.disabled = false;
+
+        button.textContent = "Add to Inventory";
     }
-  } catch (err) {
-    alertEl.className = "alert alert-error";
-    alertEl.textContent = "Server error while saving resource.";
-    alertEl.style.display = "block";
-    addBtn.disabled = false;
-    addBtn.textContent = "Add to Inventory";
-  }
 }
 
-// ------------------------------------------------------------
-// My Bookings History
-// ------------------------------------------------------------
-async function loadMyBookings() {
-  const tbody = document.getElementById("my-bookings-table-body");
-  const countBadge = document.getElementById("my-bookings-count");
+// ============================================================
 
-  try {
-    const data = await window.apiCall(`/api/bookings?student_id=${currentUser.Student_ID}`);
+// ============================================================
+// CAMPUSSHARE - DIRECT RESOURCE RETURN SYSTEM
+// ============================================================
 
-    if (!data.success) return;
+(() => {
 
-    countBadge.textContent = data.bookings.length;
+    let returnBusy = false;
 
-    if (data.bookings.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">You haven't requested any resources yet. Explore resources and place a request!</td></tr>`;
-      return;
+    // Return resource directly
+
+    async function returnResource(bookingId) {
+
+        if (returnBusy) return;
+
+        const booking = myBookings.find(item =>
+            Number(item.Booking_ID) === Number(bookingId)
+        );
+
+        if (!booking) {
+            alert("Booking not found.");
+            return;
+        }
+
+        if (booking.Booking_Status !== "Approved") {
+            alert("Only approved bookings can be returned.");
+            return;
+        }
+
+        const confirmed = confirm(
+            "Are you sure you want to return " +
+            booking.Resource_Name + "?"
+        );
+
+        if (!confirmed) return;
+
+        returnBusy = true;
+
+        renderReturnActions();
+
+        try {
+
+            const data = await requestAPI(
+                "/api/bookings/status",
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        booking_id: Number(bookingId),
+                        status: "Returned"
+                    })
+                }
+            );
+
+            if (!data.success) {
+
+                throw new Error(
+                    data.message ||
+                    data.error ||
+                    "Unable to return resource."
+                );
+            }
+
+            booking.Booking_Status = "Returned";
+
+            bookingFilter = "All";
+
+            renderBookingHistory();
+
+            renderStudentStats();
+
+            await loadMyBookings();
+
+            await loadResources();
+
+            alert(
+                "Resource returned successfully!\n\n" +
+                "The resource is now available for other students."
+            );
+
+        } catch (error) {
+
+            console.error("Return error:", error);
+
+            alert(error.message);
+
+        } finally {
+
+            returnBusy = false;
+
+            renderReturnActions();
+        }
     }
 
-    tbody.innerHTML = "";
-    data.bookings.forEach(b => {
-      let statusClass = "status-pending";
-      if (b.Booking_Status === "Approved") statusClass = "status-approved";
-      if (b.Booking_Status === "Rejected") statusClass = "status-rejected";
-      if (b.Booking_Status === "Returned") statusClass = "status-returned";
+    // Add return buttons to booking history
 
-      const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td><strong>#${b.Booking_ID}</strong></td>
-        <td><strong>${escapeHtml(b.Resource_Name)}</strong></td>
-        <td><span class="category-tag">${escapeHtml(b.Category_Name)}</span></td>
-        <td>${b.Booking_Date}</td>
-        <td>${b.Return_Date}</td>
-        <td><span class="status-badge ${statusClass}">● ${b.Booking_Status}</span></td>
-      `;
-      tbody.appendChild(tr);
+    function renderReturnActions() {
+
+        const tbody = document.getElementById(
+            "my-bookings-table-body"
+        );
+
+        if (!tbody) return;
+
+        const table = tbody.closest("table");
+
+        if (!table) return;
+
+        const header = table.querySelector("thead tr");
+
+        if (
+            header &&
+            !header.querySelector(".student-action-header")
+        ) {
+
+            const th = document.createElement("th");
+
+            th.className = "student-action-header";
+
+            th.textContent = "Actions";
+
+            header.appendChild(th);
+        }
+
+        const filtered = myBookings.filter(booking =>
+
+            bookingFilter === "All" ||
+
+            booking.Booking_Status === bookingFilter
+        );
+
+        tbody.querySelectorAll("tr").forEach((row, index) => {
+
+            const empty = row.querySelector("td[colspan]");
+
+            if (empty) {
+
+                empty.colSpan = 7;
+
+                return;
+            }
+
+            const booking = filtered[index];
+
+            if (!booking) return;
+
+            let cell = row.querySelector(
+                ".student-return-action"
+            );
+
+            if (!cell) {
+
+                cell = document.createElement("td");
+
+                cell.className = "student-return-action";
+
+                row.appendChild(cell);
+            }
+
+            cell.innerHTML = "";
+
+            cell.style.color = "";
+
+            cell.style.fontSize = "13px";
+
+            if (booking.Booking_Status === "Approved") {
+
+                const button = document.createElement("button");
+
+                button.type = "button";
+
+                button.className =
+                    "btn btn-success btn-sm";
+
+                button.textContent = returnBusy
+                    ? "Please wait..."
+                    : "Return Resource";
+
+                button.disabled = returnBusy;
+
+                button.style.cssText = `
+                    background:#16a34a;
+                    color:white;
+                    border:none;
+                    padding:9px 14px;
+                    border-radius:7px;
+                    cursor:pointer;
+                    white-space:nowrap;
+                `;
+
+                button.onclick = () => {
+
+                    returnResource(booking.Booking_ID);
+                };
+
+                cell.appendChild(button);
+
+            } else if (
+                booking.Booking_Status === "Returned"
+            ) {
+
+                cell.textContent = "✓ Returned Successfully";
+
+                cell.style.color = "#16a34a";
+
+            } else if (
+                booking.Booking_Status === "Pending"
+            ) {
+
+                cell.textContent = "Awaiting Approval";
+
+                cell.style.color = "#d97706";
+
+            } else if (
+                booking.Booking_Status === "Rejected"
+            ) {
+
+                cell.textContent = "Booking Rejected";
+
+                cell.style.color = "#dc2626";
+
+            } else {
+
+                cell.textContent = "—";
+            }
+        });
+    }
+
+    // Preserve return buttons during dashboard refresh
+
+    const originalRender = renderBookingHistory;
+
+    renderBookingHistory = function (...args) {
+
+        originalRender.apply(this, args);
+
+        renderReturnActions();
+    };
+
+    document.addEventListener("DOMContentLoaded", () => {
+
+        renderReturnActions();
     });
-  } catch (err) {
-    console.error("Failed to load student bookings:", err);
-  }
-}
 
-function escapeHtml(str) {
-  if (!str) return "";
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+})();

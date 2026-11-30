@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,94 +6,286 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CampusShare – Administrator Portal</title>
   <link rel="stylesheet" href="/static/css/style.css">
+
+  <style>
+    .stat-card {
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      color: var(--text-main);
+      transition: all 0.2s ease;
+    }
+
+    .stat-card:hover {
+      transform: translateY(-4px);
+      background: #eff6ff;
+      box-shadow: 0 8px 24px rgba(37,99,235,0.15);
+    }
+
+    .stat-card.selected-stat {
+      outline: 2px solid #2563eb;
+      background: #eff6ff;
+    }
+
+    .stat-card:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 3px;
+    }
+
+    .stat-card:active {
+      transform: scale(0.98);
+    }
+
+    .admin-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .admin-filter-bar .btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+    }
+
+    .admin-filter-bar .btn.active {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: white;
+    }
+
+    .admin-section {
+      scroll-margin-top: 100px;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .click-hint {
+      color: #64748b;
+      font-size: 11px;
+      margin-top: 5px;
+    }
+
+    .view-tabs {
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 600px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .stat-card {
+        padding: 12px;
+        gap: 8px;
+      }
+
+      .stat-icon {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        font-size: 17px;
+      }
+
+      .stat-number {
+        font-size: 23px;
+      }
+
+      .stat-label {
+        font-size: 11px;
+      }
+    }
+  </style>
 </head>
+
 <body>
 
-  <!-- Top Navbar -->
   <nav class="navbar">
     <a href="/admin" class="brand">
       <div class="brand-icon">🛡️</div>
       <span>CampusShare Admin</span>
     </a>
+
     <div class="nav-actions">
-      <div class="user-badge" style="background: #fef3c7; border-color: #fde68a; color: #92400e;">
+      <div class="user-badge"
+           style="background:#fef3c7;border-color:#fde68a;color:#92400e;">
         🛡️ <span id="admin-name">Admin</span>
       </div>
-      <button class="btn btn-outline btn-sm" onclick="handleAdminLogout()">
+
+      <button class="btn btn-outline btn-sm"
+              onclick="handleAdminLogout()">
         Logout
       </button>
     </div>
   </nav>
 
-  <div class="container">
-    <div style="margin-bottom: 1.5rem;">
-      <h1 style="font-size: 1.6rem; font-weight: 700; color: var(--text-main);">
-        Administrator Operations & DBMS Control
+  <main class="container">
+
+    <div style="margin-bottom:1.5rem;">
+      <h1 style="font-size:1.6rem;font-weight:700;">
+        Administrator Operations &amp; DBMS Control
       </h1>
-      <p style="color: var(--text-muted); font-size: 0.9rem;">
-        Monitor campus resource requests, oversee student records, and manage inventory.
+
+      <p style="color:var(--text-muted);font-size:0.9rem;">
+        Manage campus resources, booking requests and student records.
       </p>
     </div>
 
-    <!-- Live Statistics Metric Cards -->
+    <!-- Clickable statistics -->
+
     <div class="stats-grid">
-      <div class="stat-card">
+
+      <button type="button" class="stat-card"
+              id="card-students"
+              onclick="openAdminStat('students','All','card-students')">
+
         <div class="stat-icon">👥</div>
+
         <div>
           <div class="stat-number" id="stat-students">0</div>
           <div class="stat-label">Registered Students</div>
+          <div class="click-hint">View students →</div>
         </div>
-      </div>
 
-      <div class="stat-card">
+      </button>
+
+      <button type="button" class="stat-card"
+              id="card-resources"
+              onclick="openAdminStat('inventory','All','card-resources')">
+
         <div class="stat-icon">📦</div>
+
         <div>
           <div class="stat-number" id="stat-resources">0</div>
           <div class="stat-label">Total Resources Listed</div>
+          <div class="click-hint">View resources →</div>
         </div>
-      </div>
 
-      <div class="stat-card" style="border-left: 4px solid #f59e0b;">
-        <div class="stat-icon" style="background: #fef3c7; color: #b45309;">⏳</div>
+      </button>
+
+      <button type="button" class="stat-card"
+              id="card-pending"
+              style="border-left:4px solid #f59e0b;"
+              onclick="openAdminStat('bookings','Pending','card-pending')">
+
+        <div class="stat-icon"
+             style="background:#fef3c7;color:#b45309;">
+          ⏳
+        </div>
+
         <div>
-          <div class="stat-number" id="stat-pending" style="color: #b45309;">0</div>
+          <div class="stat-number" id="stat-pending"
+               style="color:#b45309;">0</div>
           <div class="stat-label">Pending Requests</div>
+          <div class="click-hint">View pending →</div>
         </div>
-      </div>
 
-      <div class="stat-card" style="border-left: 4px solid #10b981;">
-        <div class="stat-icon" style="background: #d1fae5; color: #047857;">🔄</div>
-        <div>
-          <div class="stat-number" id="stat-active" style="color: #047857;">0</div>
-          <div class="stat-label">Active Approved Loans</div>
+      </button>
+
+      <button type="button" class="stat-card"
+              id="card-active"
+              style="border-left:4px solid #10b981;"
+              onclick="openAdminStat('bookings','Approved','card-active')">
+
+        <div class="stat-icon"
+             style="background:#d1fae5;color:#047857;">
+          🔄
         </div>
-      </div>
+
+        <div>
+          <div class="stat-number" id="stat-active"
+               style="color:#047857;">0</div>
+          <div class="stat-label">Active Approved Loans</div>
+          <div class="click-hint">View approved →</div>
+        </div>
+
+      </button>
+
     </div>
 
-    <!-- Navigation Tabs -->
+    <!-- Navigation -->
+
     <div class="view-tabs">
-      <button class="view-tab active" id="tab-admin-bookings" onclick="switchAdminTab('bookings')">
+
+      <button class="view-tab active"
+              id="tab-admin-bookings"
+              onclick="openAdminStat('bookings','All')">
         📝 Booking Requests Management
       </button>
-      <button class="view-tab" id="tab-admin-inventory" onclick="switchAdminTab('inventory')">
+
+      <button class="view-tab"
+              id="tab-admin-inventory"
+              onclick="openAdminStat('inventory','All')">
         📦 Resource Inventory
       </button>
-      <button class="view-tab" id="tab-admin-students" onclick="switchAdminTab('students')">
+
+      <button class="view-tab"
+              id="tab-admin-students"
+              onclick="openAdminStat('students','All')">
         🎓 Student Directory
       </button>
+
     </div>
 
-    <!-- Feedback Alert -->
     <div id="admin-alert" class="alert"></div>
 
-    <!-- SECTION 1: BOOKINGS MANAGEMENT -->
-    <div id="section-admin-bookings">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-        <h3>All Student Booking Requests</h3>
-        <button class="btn btn-outline btn-sm" onclick="loadAdminData()">🔄 Refresh Requests</button>
+    <!-- BOOKINGS SECTION -->
+
+    <section id="section-admin-bookings" class="admin-section">
+
+      <div class="section-heading">
+        <h3 id="booking-heading">All Booking Requests</h3>
+
+        <button class="btn btn-outline btn-sm"
+                onclick="loadAdminData()">
+          🔄 Refresh
+        </button>
+      </div>
+
+      <div class="admin-filter-bar" id="booking-filters">
+
+        <button class="btn btn-outline btn-sm active"
+                data-filter="All"
+                onclick="openAdminStat('bookings','All')">
+          All Bookings
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Pending"
+                onclick="openAdminStat('bookings','Pending','card-pending')">
+          Pending
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Approved"
+                onclick="openAdminStat('bookings','Approved','card-active')">
+          Approved
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Rejected"
+                onclick="openAdminStat('bookings','Rejected')">
+          Rejected
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Returned"
+                onclick="openAdminStat('bookings','Returned')">
+          Returned
+        </button>
+
       </div>
 
       <div class="table-container">
+
         <table>
           <thead>
             <tr>
@@ -107,20 +300,63 @@
               <th>Approval Actions</th>
             </tr>
           </thead>
+
           <tbody id="admin-bookings-tbody">
-            <tr><td colspan="9" style="text-align: center;">Loading bookings...</td></tr>
+            <tr>
+              <td colspan="9">Loading bookings...</td>
+            </tr>
           </tbody>
         </table>
-      </div>
-    </div>
 
-    <!-- SECTION 2: RESOURCE INVENTORY -->
-    <div id="section-admin-inventory" style="display: none;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-        <h3>Complete Campus Resource Catalog</h3>
+      </div>
+
+    </section>
+
+    <!-- RESOURCE INVENTORY -->
+
+    <section id="section-admin-inventory"
+             class="admin-section"
+             style="display:none;">
+
+      <div class="section-heading">
+        <h3 id="inventory-heading">Complete Campus Resource Catalog</h3>
+
+        <button class="btn btn-outline btn-sm"
+                onclick="loadAdminData()">
+          🔄 Refresh
+        </button>
+      </div>
+
+      <div class="admin-filter-bar" id="inventory-filters">
+
+        <button class="btn btn-outline btn-sm active"
+                data-filter="All"
+                onclick="openAdminStat('inventory','All','card-resources')">
+          All Resources
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Available"
+                onclick="openAdminStat('inventory','Available')">
+          Available
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Booked"
+                onclick="openAdminStat('inventory','Booked')">
+          Booked
+        </button>
+
+        <button class="btn btn-outline btn-sm"
+                data-filter="Maintenance"
+                onclick="openAdminStat('inventory','Maintenance')">
+          Maintenance
+        </button>
+
       </div>
 
       <div class="table-container">
+
         <table>
           <thead>
             <tr>
@@ -132,20 +368,37 @@
               <th>Actions</th>
             </tr>
           </thead>
+
           <tbody id="admin-inventory-tbody">
-            <tr><td colspan="6" style="text-align: center;">Loading inventory...</td></tr>
+            <tr>
+              <td colspan="6">Loading inventory...</td>
+            </tr>
           </tbody>
         </table>
-      </div>
-    </div>
 
-    <!-- SECTION 3: STUDENT DIRECTORY -->
-    <div id="section-admin-students" style="display: none;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+      </div>
+
+    </section>
+
+    <!-- STUDENT DIRECTORY -->
+
+    <section id="section-admin-students"
+             class="admin-section"
+             style="display:none;">
+
+      <div class="section-heading">
+
         <h3>Registered Student Accounts</h3>
+
+        <button class="btn btn-outline btn-sm"
+                onclick="loadAdminData()">
+          🔄 Refresh
+        </button>
+
       </div>
 
       <div class="table-container">
+
         <table>
           <thead>
             <tr>
@@ -156,20 +409,26 @@
               <th>Academic Year</th>
             </tr>
           </thead>
+
           <tbody id="admin-students-tbody">
-            <tr><td colspan="5" style="text-align: center;">Loading student records...</td></tr>
+            <tr>
+              <td colspan="5">Loading student records...</td>
+            </tr>
           </tbody>
         </table>
-      </div>
-    </div>
 
-  </div>
+      </div>
+
+    </section>
+
+  </main>
 
   <footer>
-    CampusShare &copy; 2026 – Smart Campus Resource Sharing & Booking System (Admin Control Center)
+    CampusShare &copy; 2026 – Smart Campus Resource Sharing System
   </footer>
 
   <script src="/static/js/api.js"></script>
-  <script src="/static/js/admin.js"></script>
+  <script src="/static/js/admin.js?v=2"></script>
+
 </body>
 </html>
