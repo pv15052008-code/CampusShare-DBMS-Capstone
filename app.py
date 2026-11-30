@@ -614,8 +614,11 @@ class CampusShareHandler(http.server.SimpleHTTPRequestHandler):
 
 def run_server():
     init_database()
+    if DB_ENGINE == "sqlite":
+        from final_upgrade import install
+        install(CampusShareHandler, DB_PATH)
     server_address = ("", PORT)
-    httpd = socketserver.TCPServer(server_address, CampusShareHandler)
+    httpd = socketserver.ThreadingTCPServer(server_address, CampusShareHandler)
     print(f"==================================================")
     print(f" CampusShare Server is running in [{DB_ENGINE.upper()}] Mode!")
     print(f" Local URL: http://localhost:{PORT}")

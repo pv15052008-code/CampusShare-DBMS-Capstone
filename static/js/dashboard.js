@@ -1713,3 +1713,509 @@ async function submitNewResource(event) {
     });
 
 })();
+
+// ============================================================
+// CAMPUSSHARE - ADVANCED RESOURCE FILTERING AND SORTING
+// ============================================================
+
+(() => {
+
+    const itemTypes = {
+        "Printers": /\b(printer|printers|laserjet|deskjet|pixma)\b/i,
+        "Guitars": /\b(guitar|guitars|ukulele)\b/i,
+        "Laptops": /\b(laptop|laptops|macbook|thinkpad|notebook)\b/i,
+        "Cameras": /\b(camera|cameras|dslr|webcam|gopro)\b/i,
+        "Calculators": /\b(calculator|calculators)\b/i,
+        "Books": /\b(book|books|textbook|handbook|guide)\b/i,
+        "Projectors": /\b(projector|projectors)\b/i,
+        "Keyboards": /\b(keyboard|keyboards)\b/i,
+        "Mouse": /\b(mouse|mice)\b/i,
+        "Headphones": /\b(headphone|headphones|headset|earphones)\b/i,
+        "Speakers": /\b(speaker|speakers)\b/i,
+        "Microphones": /\b(microphone|microphones|mic)\b/i,
+        "Arduino": /\b(arduino)\b/i,
+        "Raspberry Pi": /\braspberry pi\b/i,
+        "Sensors": /\b(sensor|sensors)\b/i,
+        "Lab Equipment": /\b(multimeter|oscilloscope|breadboard|microscope)\b/i,
+        "Sports Equipment": /\b(football|basketball|cricket|badminton|racket|volleyball)\b/i,
+        "Networking": /\b(router|switch|ethernet|networking)\b/i,
+        "Engineering Tools": /\b(caliper|screwdriver|toolkit|soldering|wrench)\b/i,
+        "Study Rooms": /\b(study room|meeting room|seminar room)\b/i,
+        "Monitors": /\b(monitor|monitors|display)\b/i,
+        "Tablets": /\b(tablet|tablets|ipad)\b/i,
+        "Tripods": /\b(tripod|tripods)\b/i,
+        "Art Supplies": /\b(paint|painting|brush|canvas|sketch)\b/i
+    };
+
+    let observer = null;
+    let updating = false;
+
+    const get = id => document.getElementById(id);
+
+    // ========================================================
+    // CREATE FILTER CONTROLS
+    // ========================================================
+
+    function createAdvancedFilters() {
+
+        const searchBar = document.querySelector(
+            ".search-filter-bar"
+        );
+
+        const grid = get("resource-grid");
+
+        if (!searchBar || !grid) return;
+
+        if (get("advanced-resource-filters")) return;
+
+        const container = document.createElement("div");
+
+        container.id = "advanced-resource-filters";
+
+        container.style.cssText = `
+            display:flex;
+            flex-wrap:wrap;
+            align-items:flex-end;
+            gap:12px;
+            margin:16px 0;
+        `;
+
+        container.innerHTML = `
+
+            <div style="flex:1;min-width:160px;">
+
+                <label style="
+                    display:block;
+                    font-size:13px;
+                    font-weight:600;
+                    margin-bottom:6px;
+                ">
+                    Item Type
+                </label>
+
+                <select
+                    id="resource-type-filter"
+                    class="form-control"
+                    style="width:100%;"
+                >
+                    <option value="">All Item Types</option>
+                </select>
+
+            </div>
+
+            <div style="flex:1;min-width:160px;">
+
+                <label style="
+                    display:block;
+                    font-size:13px;
+                    font-weight:600;
+                    margin-bottom:6px;
+                ">
+                    Sort By
+                </label>
+
+                <select
+                    id="resource-sort-filter"
+                    class="form-control"
+                    style="width:100%;"
+                >
+
+                    <option value="default">
+                        Default Order
+                    </option>
+
+                    <option value="az">
+                        Name: A-Z
+                    </option>
+
+                    <option value="za">
+                        Name: Z-A
+                    </option>
+
+                    <option value="newest">
+                        Newest Added
+                    </option>
+
+                    <option value="oldest">
+                        Oldest Added
+                    </option>
+
+                    <option value="available">
+                        Available First
+                    </option>
+
+                </select>
+
+            </div>
+
+            <button
+                type="button"
+                id="clear-resource-filters"
+                class="btn btn-outline"
+            >
+                Clear Filters
+            </button>
+        `;
+
+        searchBar.after(container);
+
+        const typeSelect = get("resource-type-filter");
+
+        Object.keys(itemTypes)
+            .sort()
+            .forEach(type => {
+
+                const option =
+                    document.createElement("option");
+
+                option.value = type;
+
+                option.textContent = type;
+
+                typeSelect.appendChild(option);
+            });
+
+        const other = document.createElement("option");
+
+        other.value = "Other";
+
+        other.textContent = "Other Resources";
+
+        typeSelect.appendChild(other);
+
+        // Resource result count
+
+        const count = document.createElement("div");
+
+        count.id = "advanced-resource-count";
+
+        count.style.cssText = `
+            color:#64748b;
+            font-size:14px;
+            font-weight:500;
+            margin:12px 0;
+        `;
+
+        grid.before(count);
+
+        // Empty filter result
+
+        const empty = document.createElement("div");
+
+        empty.id = "advanced-resource-empty";
+
+        empty.style.cssText = `
+            display:none;
+            text-align:center;
+            padding:40px 20px;
+            color:#64748b;
+        `;
+
+        empty.innerHTML = `
+            <h3>No matching resources</h3>
+            <p>Try another item type or clear your filters.</p>
+        `;
+
+        grid.after(empty);
+
+        typeSelect.addEventListener(
+            "change",
+            applyAdvancedFilters
+        );
+
+        get("resource-sort-filter").addEventListener(
+            "change",
+            applyAdvancedFilters
+        );
+
+        get("clear-resource-filters").addEventListener(
+            "click",
+            clearAdvancedFilters
+        );
+
+        const search = get("search-input");
+
+        if (search) {
+
+            search.placeholder =
+                "Search printers, guitars, laptops, books...";
+        }
+
+        // Reapply filters whenever resources reload.
+
+        observer = new MutationObserver(() => {
+
+            if (!updating) {
+
+                applyAdvancedFilters();
+            }
+        });
+
+        observer.observe(grid, {
+            childList: true
+        });
+
+        applyAdvancedFilters();
+    }
+
+    // ========================================================
+    // READ RESOURCE INFORMATION
+    // ========================================================
+
+    function getResourceName(card) {
+
+        const title = card.querySelector(
+            ".resource-name, .resource-title, " +
+            ".card-title, h2, h3, h4"
+        );
+
+        return title
+            ? title.textContent.trim()
+            : card.textContent.trim();
+    }
+
+    function getResourceId(card) {
+
+        if (card.dataset.resourceId) {
+
+            return Number(card.dataset.resourceId);
+        }
+
+        const button = card.querySelector(
+            '[onclick*="openBookingModal"]'
+        );
+
+        if (button) {
+
+            const match = button
+                .getAttribute("onclick")
+                .match(/openBookingModal\(\s*['"]?(\d+)/);
+
+            if (match) {
+
+                return Number(match[1]);
+            }
+        }
+
+        return null;
+    }
+
+    function isAvailable(card) {
+
+        const badge = card.querySelector(
+            ".status-badge, .resource-status"
+        );
+
+        const text = badge
+            ? badge.textContent.trim()
+            : card.textContent;
+
+        return /\bavailable\b/i.test(text)
+            && !/\bunavailable\b/i.test(text);
+    }
+
+    // ========================================================
+    // FILTER AND SORT RESOURCE CARDS
+    // ========================================================
+
+    function applyAdvancedFilters() {
+
+        const grid = get("resource-grid");
+
+        const typeSelect = get("resource-type-filter");
+
+        const sortSelect = get("resource-sort-filter");
+
+        if (!grid || !typeSelect || !sortSelect) return;
+
+        if (updating) return;
+
+        updating = true;
+
+        if (observer) observer.disconnect();
+
+        try {
+
+            const selectedType = typeSelect.value;
+
+            const sort = sortSelect.value;
+
+            const cards = Array.from(grid.children);
+
+            let visibleCount = 0;
+
+            cards.forEach((card, index) => {
+
+                if (!card.dataset.originalOrder) {
+
+                    card.dataset.originalOrder =
+                        String(index + 1);
+                }
+
+                const name = getResourceName(card);
+
+                let matches = true;
+
+                if (selectedType === "Other") {
+
+                    matches = !Object.values(itemTypes)
+                        .some(pattern => pattern.test(name));
+
+                } else if (selectedType) {
+
+                    matches = itemTypes[selectedType]
+                        .test(name);
+                }
+
+                card.style.display = matches ? "" : "none";
+
+                if (matches) visibleCount++;
+            });
+
+            // Sort visible and hidden cards together.
+
+            cards.sort((a, b) => {
+
+                const nameA = getResourceName(a);
+
+                const nameB = getResourceName(b);
+
+                const idA = getResourceId(a);
+
+                const idB = getResourceId(b);
+
+                switch (sort) {
+
+                    case "az":
+
+                        return nameA.localeCompare(nameB);
+
+                    case "za":
+
+                        return nameB.localeCompare(nameA);
+
+                    case "newest":
+
+                        if (idA !== null && idB !== null) {
+                            return idB - idA;
+                        }
+
+                        return 0;
+
+                    case "oldest":
+
+                        if (idA !== null && idB !== null) {
+                            return idA - idB;
+                        }
+
+                        return 0;
+
+                    case "available":
+
+                        return Number(isAvailable(b)) -
+                               Number(isAvailable(a));
+
+                    default:
+
+                        return Number(a.dataset.originalOrder) -
+                               Number(b.dataset.originalOrder);
+                }
+            });
+
+            cards.forEach(card => grid.appendChild(card));
+
+            const count = get("advanced-resource-count");
+
+            if (count) {
+
+                count.textContent =
+
+                    "Showing " + visibleCount +
+
+                    " of " + cards.length +
+
+                    " matching resources";
+            }
+
+            const empty = get("advanced-resource-empty");
+
+            if (empty) {
+
+                empty.style.display =
+
+                    cards.length > 0 && visibleCount === 0
+
+                        ? "block"
+
+                        : "none";
+            }
+
+        } finally {
+
+            updating = false;
+
+            if (observer) {
+
+                observer.observe(grid, {
+                    childList: true
+                });
+            }
+        }
+    }
+
+    // ========================================================
+    // CLEAR ALL FILTERS
+    // ========================================================
+
+    function clearAdvancedFilters() {
+
+        get("resource-type-filter").value = "";
+
+        get("resource-sort-filter").value = "default";
+
+        if (get("search-input")) {
+
+            get("search-input").value = "";
+        }
+
+        if (get("status-filter")) {
+
+            get("status-filter").value = "";
+        }
+
+        const allCategories = document.querySelector(
+            "#category-pills .category-pill"
+        );
+
+        if (allCategories) {
+
+            allCategories.click();
+
+        } else {
+
+            loadResources();
+        }
+
+        applyAdvancedFilters();
+    }
+
+    // ========================================================
+    // INITIALIZE
+    // ========================================================
+
+    if (document.readyState === "loading") {
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            createAdvancedFilters
+        );
+
+    } else {
+
+        createAdvancedFilters();
+    }
+
+})();
+
+// FINAL CAMPUS UPGRADE
+(()=>{document.addEventListener('DOMContentLoaded',()=>{const section=document.getElementById('section-my-bookings');if(!section)return;const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent='Return details & rejection reasons';b.onclick=async()=>{const u=JSON.parse(localStorage.getItem('campus_user')||'null');if(!u)return;const r=await window.apiCall('/api/final/history?student_id='+encodeURIComponent(u.Student_ID));if(!r.success)return alert(r.message);const d=document.createElement('dialog');d.style.cssText='width:min(750px,90vw);max-height:80vh;overflow:auto;padding:20px';const close=document.createElement('button');close.textContent='Close';close.onclick=()=>d.close();d.append(close);for(const x of r.records){const p=document.createElement('p');p.textContent=`#${x.Booking_ID} ${x.Resource_Name}: ${x.Booking_Status} | Reason: ${x.Rejection_Reason||'â€”'} | Actual return: ${x.Actual_Return_Date||'Unknown'} | Condition: ${x.Return_Condition||'Not recorded'}`;d.append(p);}document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();};section.prepend(b);});})();
