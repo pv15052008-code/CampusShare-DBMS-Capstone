@@ -15,6 +15,7 @@ import socketserver
 import json
 import sqlite3
 import os
+import importlib
 import urllib.parse
 from datetime import date
 
@@ -25,10 +26,12 @@ SQL_SCRIPT_PATH = os.path.join(BASE_DIR, "database", "campus_share.sql")
 
 # Database Mode: 'mysql' or 'sqlite'
 DB_ENGINE = "sqlite"
+Pymysql = None
+PymysqlCursors = None
 if os.environ.get("DATABASE_TYPE") == "mysql" or os.environ.get("DATABASE_URL") or os.environ.get("MYSQL_HOST") or os.environ.get("MYSQLHOST"):
     try:
-        import pymysql
-        import pymysql.cursors
+        Pymysql = importlib.import_module("pymysql")
+        PymysqlCursors = importlib.import_module("pymysql.cursors")
         DB_ENGINE = "mysql"
     except ImportError:
         DB_ENGINE = "sqlite"
@@ -39,29 +42,28 @@ class DBWrapper:
     def __init__(self):
         self.engine = DB_ENGINE
         if self.engine == "mysql":
-            import pymysql
-            import pymysql.cursors
-            
+            dict_cursor = PymysqlCursors.DictCursor
+
             db_url = os.environ.get("DATABASE_URL") or os.environ.get("MYSQL_URL")
             if db_url:
                 parsed = urllib.parse.urlparse(db_url)
-                self.conn = pymysql.connect(
+                self.conn = Pymysql.connect(
                     host=parsed.hostname,
                     port=parsed.port or 3306,
                     user=parsed.username,
                     password=parsed.password,
                     database=parsed.path.lstrip("/"),
-                    cursorclass=pymysql.cursors.DictCursor,
+                    cursorclass=dict_cursor,
                     autocommit=True
                 )
             else:
-                self.conn = pymysql.connect(
+                self.conn = Pymysql.connect(
                     host=os.environ.get("MYSQL_HOST") or os.environ.get("MYSQLHOST", "localhost"),
                     port=int(os.environ.get("MYSQL_PORT") or os.environ.get("MYSQLPORT", 3306)),
                     user=os.environ.get("MYSQL_USER") or os.environ.get("MYSQLUSER", "root"),
                     password=os.environ.get("MYSQL_PASSWORD") or os.environ.get("MYSQLPASSWORD", ""),
                     database=os.environ.get("MYSQL_DATABASE") or os.environ.get("MYSQLDATABASE", "campusshare"),
-                    cursorclass=pymysql.cursors.DictCursor,
+                    cursorclass=dict_cursor,
                     autocommit=True
                 )
         else:

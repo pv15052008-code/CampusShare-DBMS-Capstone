@@ -728,3 +728,162 @@ footer {
   background: #ffffff;
   margin-top: auto;
 }
+
+/* ========================================
+   CAMPUSSHARE RESPONSIVE UI
+   ======================================== */
+
+/* Mobile: preserve original compact design */
+
+.auth-intro {
+    display: none;
+}
+
+/* Laptop and Desktop Design */
+
+@media screen and (min-width: 1024px) {
+
+    .auth-wrapper {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 40px;
+        padding: 40px 5%;
+        background: linear-gradient(
+            135deg, #eff6ff, #f8fafc
+        );
+    }
+
+    .auth-card {
+        width: 100%;
+        max-width: 500px;
+        border-radius: 22px;
+        background: #ffffff;
+        box-shadow: 0 20px 60px rgba(15,23,42,0.12);
+    }
+
+    .auth-header {
+        padding: 30px 24px;
+        background: linear-gradient(
+            135deg, #0f2457, #2563eb
+        );
+    }
+
+    .auth-header h1 {
+        font-size: 28px;
+        font-weight: 800;
+    }
+
+    .auth-header p {
+        font-size: 14px;
+        line-height: 1.6;
+    }
+
+    .auth-body {
+        padding: 28px 30px;
+    }
+
+    .auth-tab {
+        font-size: 15px;
+        padding: 16px 8px;
+        font-weight: 600;
+    }
+
+    .auth-card .form-group {
+        margin-bottom: 20px;
+    }
+
+    .auth-card .form-group label {
+        font-size: 14px;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    .auth-card .form-control {
+        min-height: 48px;
+        font-size: 15px;
+        padding: 12px 15px;
+        border-radius: 10px;
+        background: #f8fafc;
+    }
+
+    .auth-card .btn {
+        border-radius: 10px;
+        font-weight: 600;
+    }
+
+    .auth-card .btn-sm {
+        min-height: 38px;
+        font-size: 13px !important;
+    }
+
+    #login-btn,
+    #reg-btn {
+        min-height: 48px;
+        font-size: 15px;
+    }
+
+    .demo-credentials {
+        padding: 16px;
+        border-radius: 12px;
+    }
+
+    .demo-chips .chip {
+        font-size: 12px;
+        padding: 7px 10px;
+    }
+
+    /* Desktop welcome section */
+
+    .auth-intro {
+        display: block;
+        width: 100%;
+        max-width: 480px;
+        padding: 40px;
+        color: #ffffff;
+        border-radius: 22px;
+        background: linear-gradient(
+            145deg, #0f172a, #1e40af
+        );
+        box-shadow: 0 20px 60px rgba(15,23,42,0.15);
+    }
+
+    .intro-tag {
+        display: inline-block;
+        padding: 8px 14px;
+        background: rgba(255,255,255,0.12);
+        border-radius: 30px;
+        font-size: 12px;
+        letter-spacing: 1px;
+        margin-bottom: 28px;
+    }
+
+    .auth-intro h2 {
+        font-size: 42px;
+        line-height: 1.15;
+        margin-bottom: 20px;
+        color: #ffffff;
+    }
+
+    .auth-intro p {
+        font-size: 16px;
+        line-height: 1.8;
+        color: #cbd5e1;
+    }
+
+    .intro-features {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        margin-top: 30px;
+    }
+
+    .intro-feature {
+        padding: 16px;
+        background: rgba(255,255,255,0.08);
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 12px;
+        font-size: 15px;
+    }
+}
